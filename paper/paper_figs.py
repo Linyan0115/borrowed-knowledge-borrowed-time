@@ -30,7 +30,7 @@ fig.legend(h, l, loc="lower center", ncol=6, frameon=False, bbox_to_anchor=(0.5,
 fig.tight_layout(w_pad=1.5, rect=(0, 0.1, 1, 1)); fig.savefig("figs/fig_coverage.pdf", bbox_inches="tight")
 
 # ---- mechanism
-fig, ax = plt.subplots(figsize=(3.25, 1.95)); xx = np.arange(5)
+fig, ax = plt.subplots(figsize=(3.25, 2.25)); xx = np.arange(5)
 for vals, c, st, lab in (([.40,.44,.40,.40,.41], MAROON, "o-", "KD"),
                          ([.37,.39,.42,.40,.49], BLUE, "o-", "permuted (keeps confidence)"),
                          ([.05,.11,.18,.21,.32], GOLD, "^-", "temporally smoothed (ctx)"),
@@ -38,7 +38,8 @@ for vals, c, st, lab in (([.40,.44,.40,.40,.41], MAROON, "o-", "KD"),
     ax.plot(xx, vals, st, color=c, ms=3.5, label=lab)
 ax.set_xticks(xx); ax.set_xticklabels(L[:5]); ax.set_xlabel("users covered ($n$)")
 ax.set_ylabel(r"compensation ratio $\rho_n$"); ax.set_ylim(-0.02, 0.55); ax.grid(axis="y", color="#E5E5E5", lw=0.5)
-ax.legend(frameon=False, loc="center right", bbox_to_anchor=(1.0, 0.45), fontsize=6.5)
+ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.3), ncol=2, fontsize=6.5,
+          columnspacing=1.0, handlelength=1.8)
 fig.tight_layout(); fig.savefig("figs/fig_mech.pdf", bbox_inches="tight")
 
 # ---- decay
@@ -48,6 +49,11 @@ d10 = [14.94,9.58,4.72,0.46,-0.88]; ci10 = [(10.51,18.20),(4.73,13.36),(1.85,6.7
 for off, d, ci, c, lab in ((-w/2, d4, ci4, MAROON, "4 classes"), (w/2, d10, ci10, BLUE, "10 classes")):
     err = np.array([[v-lo for v,(lo,hi) in zip(d,ci)], [hi-v for v,(lo,hi) in zip(d,ci)]])
     ax.bar(b+off, d, w, color=c, label=lab, yerr=err, error_kw=dict(lw=0.6, capsize=1.8, ecolor="#333333"))
+# anchor-prior correction only (no fine-tuning), Appendix E5; beyond 2 h it falls far below the axis
+ap4, ap10 = [1.1, -7.5], [11.2, 4.9]
+for off, v in ((-w/2, ap4), (w/2, ap10)):
+    ax.plot(np.arange(2) + off, v, "D", ms=4.2, mfc="white", mec=INK, mew=1.0, ls="none", zorder=5)
+ax.plot([], [], "D", ms=4.2, mfc="white", mec=INK, mew=1.0, ls="none", label="anchor prior only")
 ax.axhline(0, color="#555555", lw=0.6)
 ax.set_xticks(b); ax.set_xticklabels(["<0.5 h", "0.5–2 h", "2–6 h", "6–12 h", ">12 h"])
 ax.set_xlabel("time distance $d$ to the labeled hours"); ax.set_ylabel(r"$\Delta(d)$, macro-F1 (pts)")
@@ -57,15 +63,18 @@ fig.tight_layout(); fig.savefig("figs/fig_decay.pdf", bbox_inches="tight")
 # ---- main comparison
 fig, ax = plt.subplots(figsize=(3.25, 2.05))
 names = ["personalized\n(7.6 h labels)", "local prior\n(0 labels)", "online HMM\n(0 labels)",
-         "offline HMM\n(0 labels)", "personalized\n+ online HMM"]
+         "offline HMM\n(0 labels, non-causal)", "personalized\n+ online HMM"]
+OFFLINE = 3  # index of the non-causal reference
 g4 = [2.67,5.44,5.32,8.99,7.12]; c4 = [(1.74,3.68),(4.88,6.04),(4.48,6.14),(7.96,9.89),(5.83,8.45)]
 g10 = [4.01,5.73,5.49,8.36,8.43]; c10 = [(3.15,4.84),(5.24,6.20),(4.76,6.22),(7.33,9.37),(7.37,9.56)]
 y = np.arange(5)[::-1]; h = 0.36
 for off, g, ci, c, lab in ((h/2, g4, c4, MAROON, "4 classes"), (-h/2, g10, c10, BLUE, "10 classes")):
     err = np.array([[v-lo for v,(lo,hi) in zip(g,ci)], [hi-v for v,(lo,hi) in zip(g,ci)]])
-    ax.barh(y+off, g, h, color=c, label=lab, xerr=err, error_kw=dict(lw=0.6, capsize=1.8, ecolor="#333333"))
+    bars = ax.barh(y+off, g, h, color=c, label=lab, xerr=err, error_kw=dict(lw=0.6, capsize=1.8, ecolor="#333333"))
+    bars[OFFLINE].set_hatch("////"); bars[OFFLINE].set_edgecolor("white"); bars[OFFLINE].set_linewidth(0)
 ax.set_yticks(y); ax.set_yticklabels(names, fontsize=6.8)
 ax.set_xlabel("user-mean macro-F1 gain over the cross-user model (pts)")
-ax.legend(frameon=False, loc="lower right"); ax.grid(axis="x", color="#E5E5E5", lw=0.5)
+ax.set_xlim(0, 10.5)
+ax.legend(frameon=False, loc="upper right"); ax.grid(axis="x", color="#E5E5E5", lw=0.5)
 fig.tight_layout(); fig.savefig("figs/fig_main.pdf", bbox_inches="tight")
 print("ok")

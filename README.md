@@ -10,10 +10,10 @@ A compact activity-recognition model trained on some people and deployed on a ne
 
 | Source of help | Result |
 |---|---|
-| More users, via KD | KD closes a stable **≈40%** of the coverage gap at a fixed 8,000-window budget (4 classes). Controls show that what transfers is the teacher's **per-window confidence**, not regularization or class relations. |
-| Class reweighting | **Does not help.** An oracle correction with each user's true class mix makes half of the users worse: the mix moves with time, not with the person. Soft labels cancel reweighting's harm (H2b). |
+| More users, via KD | KD closes a stable **≈40%** of the coverage gap at a fixed 8,000-window budget (4 classes). Controls show that what transfers is the teacher's **per-window confidence and choice of top class**, not regularization or class relations. |
+| Class reweighting | **Does not help.** An oracle correction with each user's true class mix improves fewer than half of the users (4 classes, user-mean macro-F1): the mix moves with time nearly as much as with the person. For 10 classes, soft labels cancel reweighting's harm (H2b). |
 | The user's labels | **Gains are mostly temporal proximity.** Fine-tuning on 3 h of labels gains +6 to +15 points within 30 minutes, and about zero beyond 6 hours. |
-| Time (no labels) | **Best.** A zero-label online HMM beats personalization with 7.6 h of labels by **+2.65** points of user-mean macro-F1 (111/151 users) and adds 5–8 points on top of KD at every coverage level. |
+| Time (no labels) | **Best on user-mean macro-F1.** A zero-label online HMM over the cross-user model beats fine-tuning that model on 7.6 h of labels by **+2.65** points of user-mean macro-F1 (111/151 users); the same filter adds 5–8 points on top of the distilled student at every coverage level. |
 
 See `paper/main.tex` for the full report, including every experiment and result in the appendix.
 

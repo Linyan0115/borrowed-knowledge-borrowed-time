@@ -14,16 +14,19 @@
 \usepackage{microtype}
 \usepackage{enumitem}
 \usepackage{titlesec}
+\usepackage{float}        % [H]: appendix tables stay under their headings
 \setlist{nosep,leftmargin=1.2em}
 \titleformat{\section}{\large\bfseries}{\thesection}{0.6em}{}
 \titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
 \titlespacing*{\section}{0pt}{9pt}{4pt}
 \titlespacing*{\subsection}{0pt}{6pt}{3pt}
+\titlespacing*{\paragraph}{0pt}{5pt plus 2pt minus 1pt}{0.6em}
 \renewcommand{\bibfont}{\small}
 \setlength{\bibsep}{2pt}
 
 \newcommand{\pts}{\,pts}
-\newcommand{\ci}[2]{\,[{#1},\,{#2}]}
+% 95% CI in math mode: proper minus signs, no line break inside the brackets
+\newcommand{\ci}[2]{\ensuremath{\,[#1,\,#2]}}
 \newcommand{\U}{\mathcal{U}}
 \newcommand{\D}{\mathcal{D}}
 
@@ -42,8 +45,11 @@
 \vspace{0.16in}
 \begin{center}
 {\bfseries Linyan Li}\quad\quad{\bfseries Qingyun Hou}\\[3pt]
-{\small Department of Computer Science, University of Chicago}\\[2pt]
-{\small\itshape CMSC 35428 course project report --- draft}
+{\small University of Chicago}\\[2pt]
+{\small\texttt{linyan@uchicago.edu}\quad
+        \texttt{qingyunhou@uchicago.edu}\\[2pt]}
+{\small Code: \url{https://github.com/Linyan0115/borrowed-knowledge-borrowed-time}}\\[2pt]
+{\small\itshape CMSC 35428 course project report}
 \end{center}
 \vspace{0.22in}
 }]
@@ -53,13 +59,13 @@
 \vspace{-4pt}
 \begin{quote}
 \small
-Activity trackers run compact models that are trained on a limited set of people and deployed on new ones. When such a model errs on a new user, help can come from four places: more training users through a teacher and knowledge distillation (KD), reweighting the data already collected, labels from the new user, or the temporal context of the user's own data stream. We compare all four in one controlled study on CAPTURE-24 (151 participants, free-living wrist accelerometry) at a fixed training budget. KD closes a stable $\approx$40\% of the coverage gap, and controls show that what transfers is the teacher's per-window confidence, not regularization or class relations. Class reweighting does not help: the cross-user loss is not driven by per-user label shift, because the activity mix moves with time rather than with the person. Following that clue, we find that the benefit of fine-tuning on a user's labels decays with time distance and vanishes beyond about six hours, so proximity-based evaluations overstate personalization. A zero-label online HMM over the student's posteriors beats personalization with 7.6 hours of labels by 2.65 points of user-mean macro-F1, and adds 5--8 points on top of KD at every coverage level. Distilling temporal context into the student and pseudo-label personalization both fail, for reasons that follow from the same mechanisms.
+Activity trackers run compact models that are trained on a limited set of people and deployed on new ones. When such a model errs on a new user, help can come from four places: more training users through a teacher and knowledge distillation (KD), reweighting the data already collected, labels from the new user, or the temporal context of the user's own data stream. We compare all four in one controlled study on CAPTURE-24 (151 participants, free-living wrist accelerometry). At a fixed training budget, KD closes a stable $\approx$40\% of the coverage gap (4 classes), and controls show that what transfers is the teacher's per-window confidence and choice of top class, not regularization or class relations. Class reweighting does not help: even an oracle correction of each user's class prior does not improve user-mean macro-F1 for four classes, because the activity mix moves with time nearly as much as with the person. Following that clue, we find that the benefit of fine-tuning on a user's labels decays with time distance and vanishes beyond about six hours, so proximity-based evaluations overstate personalization. A zero-label online HMM over the cross-user model's posteriors beats fine-tuning that model on 7.6 hours of the user's labels by 2.65 points of user-mean macro-F1, and the same filter adds 5--8 points on top of a distilled student at every coverage level. Distilling temporal context into the student and pseudo-label personalization both fail, for reasons that follow from the same mechanisms.
 \end{quote}
 
 % ================================================================ 1
 \section{Introduction}
 
-A wrist-worn activity model is trained on some people and used by others. Figure~\ref{fig:walk} shows why this is hard: three CAPTURE-24 participants, all labeled \emph{walking}, produce signals with different rhythm, amplitude, and wrist orientation. Coverage matters. With the same 8{,}000 training windows, a student that covers 2 users instead of all training users loses 20.6 points of macro-F1 on held-out users.
+A wrist-worn activity model is trained on some people and used by others. Figure~\ref{fig:walk} shows why this is hard: three CAPTURE-24 participants, all labeled \emph{walking}, produce signals with different rhythm, amplitude, and wrist orientation. Coverage matters. With the same 8{,}000 training windows, a student that covers 2 users instead of all training users loses 20.6 points of macro-F1 on held-out users (4 classes).
 
 \begin{figure}[t]
 \centering
@@ -75,43 +81,45 @@ Without unlimited data collection, a compact model that errs on a new user can g
 \item \textbf{The new user's labels}, used to personalize the model;
 \item \textbf{Time}: the persistence of activities in the user's own stream, which needs no labels.
 \end{enumerate}
-Our proposal asked about the first two: how much of the coverage gap teacher soft labels close (RQ1), and whether within-coverage reweighting closes the rest (RQ2). Its practical goal was to tell practitioners when to collect more users and when to reweight. Answering that question requires the other two sources as well, since they are what practitioners do in practice.
+Our proposal asked about the first two: how much of the coverage gap teacher soft labels close (RQ1), and whether within-coverage reweighting closes the rest (RQ2), including whether the effect of reweighting depends on soft labels (hypothesis H2b). Its practical goal was to tell practitioners when to collect more users and when to reweight. Answering that question requires the other two sources as well, since they are what practitioners do in practice.
 
 \paragraph{Findings.}
 \begin{itemize}
-\item \textbf{The teacher helps, for a specific reason.} KD closes $\rho\approx0.40$ of the coverage gap at every coverage level (4 classes). Matched controls show that the benefit comes from the teacher's per-window confidence, not from softer targets or class relations (\S\ref{sec:rq1}--\ref{sec:mech}).
-\item \textbf{Reweighting does not target the problem.} Correcting each user's class prior with oracle knowledge makes half of the users worse; the class mix shifts within a day almost as much as between people (\S\ref{sec:rq2}).
+\item \textbf{The teacher helps, for a specific reason.} KD closes $\rho\approx0.40$ of the coverage gap at every coverage level (4 classes). Matched controls show that the benefit comes from the teacher's per-window confidence and choice of top class, not from softer targets or class relations (\S\ref{sec:rq1}--\ref{sec:mech}).
+\item \textbf{Reweighting does not target the problem.} Correcting each user's class prior with oracle knowledge improves fewer than half of the users (4 classes, user-mean macro-F1); the class mix shifts within a day nearly as much as between people (\S\ref{sec:rq2}).
 \item \textbf{Personalization mostly buys time.} The gain from fine-tuning on a user's labels decays from +6 to +15 points within 30 minutes to about zero beyond six hours (\S\ref{sec:decay}).
-\item \textbf{Time beats labels.} A zero-label online HMM outperforms personalization with 7.6 hours of labels and stacks on top of KD (\S\ref{sec:time}--\ref{sec:together}).
+\item \textbf{Time beats labels.} On user-mean macro-F1, a zero-label online HMM outperforms personalization with 7.6 hours of labels, and it stacks on top of KD (\S\ref{sec:time}--\ref{sec:together}).
 \end{itemize}
 
 % ================================================================ 2
 \section{Related Work}
 
-\paragraph{What distillation transfers.} \citet{hinton2015distilling} showed that a distilled student can recognize a class removed from the transfer set, and \citet{ojha2023knowledge} argue that students inherit the teacher's decision boundary. Transfer is not guaranteed, however: \citet{stanton2021does} find that students often fail to match their teachers, and \citet{wu2024mechanisms} show that what is transferred depends on the data seen during distillation. None of these studies vary how many \emph{users} the student covers.
+\paragraph{What distillation transfers.} \citet{hinton2015distilling} showed that a distilled student can recognize a class removed from the transfer set, and \citet{ojha2023knowledge} argue that students inherit the teacher's decision boundary. \citet{tang2020understanding} separate the effect of KD into label smoothing, class relations, and a per-example rescaling by the teacher's confidence; our controls (\S\ref{sec:mech}) test the same decomposition. Transfer is not guaranteed, however: \citet{stanton2021does} find that students often fail to match their teachers, and \citet{wu2024mechanisms} show that what is transferred depends on the data seen during distillation. None of these studies vary how many \emph{users} the student covers.
 
 \paragraph{Reweighting under distillation.} Distillation can hurt rare subgroups \citep{lukasik2022teacher}; rebalancing the distillation loss \citep{kim2026balanced} and debiasing with and without KD \citep{cheng2025debias} address class imbalance or spurious correlations. These methods assume the relevant groups appear in training, if rarely. When test inputs fall outside the training support, importance weighting has no guarantee \citep{cortes2010importance}, which is our setting for unseen users.
 
 \paragraph{Cross-user activity recognition.} KD is widely used to compress HAR models \citep{xiao2025heterogeneous,lamaakal2025tiny}, and large-scale self-supervision gives strong wrist representations \citep{yuan2024selfsupervised}. Label-shift corrections exist \citep{saerens2002adjusting}, but which shift drives the cross-user loss in free-living data has not been diagnosed.
 
-\paragraph{Time and evaluation.} HMM smoothing of activity predictions is established in wearable phenotyping \citep{willetts2018statistical}. Record-wise splits inflate accuracy relative to subject-wise ones \citep{saeb2017usecase}, and many domain-generalization gains vanish under fair comparison \citep{gulrajani2021lost}. To our knowledge, personalization gains have not been tested against time distance.
+\paragraph{Time and evaluation.} HMM smoothing of activity predictions is established in wearable phenotyping \citep{willetts2018statistical,walmsley2022reallocation}. Record-wise splits inflate accuracy relative to subject-wise ones \citep{saeb2017usecase}, and many domain-generalization gains vanish under fair comparison \citep{gulrajani2021lost}. To our knowledge, personalization gains have not been tested against time distance.
 
 % ================================================================ 3
 \section{Setup and Methods}
 
+We use two model families. The \emph{cross-user model} has the teacher's architecture (gradient-boosted trees trained on all training users); it is the baseline for the label-shift, personalization, and temporal-adaptation experiments (\S\ref{sec:rq2}--\ref{sec:time}, and pseudo-labels in \S\ref{sec:limits}). The compact \emph{student} is used in the coverage and distillation experiments (\S\ref{sec:rq1}, \ref{sec:mech}, \ref{sec:together}, and reweighting in \S\ref{sec:rq2}). $K$ denotes the number of classes.
+
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figs/framework.png}
-\caption{Framework. (a) The teacher is trained on all training users $\U$; the student sees a fixed budget of $N=8{,}000$ windows drawn from only $n$ users $\U_n\subset\U$ and is trained with cross-entropy plus a temperature-scaled KL term toward a soft target $q$. Four choices of $q$ serve as controls. (b) At deployment, an online HMM combines the student's per-window posteriors with transitions learned once from training users. Neither part uses labels from the new user.}
+\caption{Framework. (a) The teacher is trained on all training users $\U$; the student sees a fixed budget of $N=8{,}000$ windows drawn from only $n$ users $\U_n\subset\U$ and is trained with cross-entropy plus a temperature-scaled KL term toward a soft target $q$. Four choices of $q$ are compared (\S\ref{sec:mech}, \S\ref{sec:limits}). (b) At deployment, an online HMM combines a model's per-window posteriors (the student's in \S\ref{sec:together}, the cross-user model's in \S\ref{sec:time}) with transitions learned once from training users. Neither part uses labels from the new user.}
 \label{fig:framework}
 \end{figure*}
 
 \subsection{Data}
-CAPTURE-24 \citep{chan2024capture24} contains wrist accelerometry (100\,Hz) from 151 participants, about one day each, annotated from wearable-camera images. We use two label schemes: \textbf{4 classes} (sleep, sedentary, light, moderate-to-vigorous physical activity, MVPA) and \textbf{10 classes} of activity type (e.g.\ walking, vehicle, manual work). Recordings are cut into 10-second windows, and each window is described by 36 hand-crafted features (Appendix~\ref{app:impl}). All experiments use the same 5-fold split by user; test users are never seen by teacher or student.
+CAPTURE-24 \citep{chan2024capture24} contains wrist accelerometry (100\,Hz) from 151 participants, about one day each, annotated from wearable-camera images. We use two label schemes: \textbf{4 classes} (sleep, sedentary, light, moderate-to-vigorous physical activity, MVPA; \citealp{walmsley2022reallocation}) and \textbf{10 classes} of activity type (e.g.\ walking, vehicle, manual work; \citealp{willetts2018statistical}). Recordings are cut into 10-second windows, and each window is described by 36 hand-crafted features (Appendix~\ref{app:impl}). All experiments use the same 5-fold split by user; test users are never seen by teacher or student.
 
 \subsection{Distillation under limited coverage}
 \label{sec:kd}
-The teacher $f_T$ is a gradient-boosted tree ensemble trained on all training users $\U$ ($\approx$108 per fold) and calibrated by temperature scaling on validation users. The student $f_S$ is an MLP with about 13k parameters. It is trained on $\D_n$: $N=8{,}000$ windows drawn from $n$ users $\U_n\subset\U$, $n\in\{2,4,8,16,32,\text{all}\}$, with three random draws per level. Fixing $N$ separates \emph{coverage} from data volume. The objective is
+The teacher $f_T$ is a gradient-boosted tree ensemble trained on all training users $\U$ (108--109 per fold) and calibrated by temperature scaling on validation users. The student $f_S$ is an MLP with about 13k parameters. It is trained on $\D_n$: $N=8{,}000$ windows drawn from $n$ users $\U_n\subset\U$, $n\in\{2,4,8,16,32,\text{all}\}$, with three random draws per level. Fixing $N$ separates \emph{coverage} from data volume. The objective is
 \begin{equation}
 \begin{aligned}
 \mathcal{L}=\frac{1}{N}\sum_{(x,y)\in\D_n} w_y\Big[&(1-\alpha)\,\mathrm{CE}\big(y,\sigma(z)\big)\\
@@ -119,7 +127,7 @@ The teacher $f_T$ is a gradient-boosted tree ensemble trained on all training us
 \end{aligned}
 \label{eq:loss}
 \end{equation}
-with student logits $z$, $\alpha=0.5$, $\tau=2$, and the KD target $q_{\mathrm{KD}}(x)\propto p_T(\cdot\,|\,x)^{1/\tau}$. Label-only training (CE) sets $\alpha=0$. For RQ2, $w_y\propto1/\hat\pi_n(y)$ upweights rare classes; otherwise $w_y=1$. Following the proposal, we summarize RQ1 by the \emph{compensation ratio}
+with student logits $z$, softmax $\sigma$, $\alpha=0.5$, $\tau=2$, and the KD target $q_{\mathrm{KD}}(x)\propto p_T(\cdot\,|\,x)^{1/\tau}$. Label-only training (CE) sets $\alpha=0$. For RQ2, $w_y\propto1/\hat\pi_n(y)$ upweights rare classes; otherwise $w_y=1$. The student is temperature-scaled on validation users. Only the student's training windows are restricted to $\U_n$: feature standardization, the HMM transition matrix (\S\ref{sec:hmm}), and all calibration and tuning use the full training or validation users at every coverage level. Following the proposal, we summarize RQ1 by the \emph{compensation ratio}
 \begin{equation}
 \rho_n=1-\frac{S^{\mathrm{KD}}_{\mathrm{all}}-S^{\mathrm{KD}}_{n}}{S^{\mathrm{CE}}_{\mathrm{all}}-S^{\mathrm{CE}}_{n}},
 \label{eq:rho}
@@ -128,12 +136,12 @@ where $S$ is macro-F1 on held-out users: $\rho_n=0$ means KD does not narrow the
 
 \subsection{Temporal adaptation at inference}
 \label{sec:hmm}
-At deployment we filter the student's posteriors with a hybrid HMM:
+At deployment we filter a model's posteriors $p(\cdot\,|\,x_t)$ with a hybrid HMM:
 \begin{equation}
-\alpha_t(k)\propto\Big[\sum_j\alpha_{t-1}(j)\,(A^{\Delta_t})_{jk}\Big]\frac{p_S(k\,|\,x_t)}{\pi(k)^{\beta}},
+\gamma_t(k)\propto\Big[\sum_j\gamma_{t-1}(j)\,(A^{\Delta_t})_{jk}\Big]\frac{p(k\,|\,x_t)}{\pi(k)^{\beta}},
 \label{eq:hmm}
 \end{equation}
-and predict $\hat y_t=\arg\max_k\alpha_t(k)$. The transition matrix $A$ is estimated once from training users with add-one smoothing; $\Delta_t$ handles gaps in the recording, and gaps over 10 minutes reset the state. The exponent $\beta$ tempers the rare-class boost of dividing by the prior and is tuned on validation users. The filter is causal, costs $O(K^2)$ per window, and stores $K^2+K$ numbers (20 for four classes). We also evaluate a simpler \emph{local prior}, which reweights $p_S(\cdot|x_t)$ toward the mean prediction of the last $W$ minutes, and offline forward--backward smoothing as a non-causal reference.
+and predict $\hat y_t=\arg\max_k\gamma_t(k)$. Here $\pi$ is the class prior of the model's training data (for the student, of its 8{,}000 windows). The transition matrix $A$ is estimated once from training users with add-one smoothing; $\Delta_t$ handles gaps in the recording, and gaps over 10 minutes reset the state. The exponent $\beta$ tempers the rare-class boost of dividing by the prior and is tuned on validation users. The filter is causal, costs $O(K^2)$ per window, and stores $K^2+K$ numbers (20 for four classes). We also evaluate a simpler \emph{local prior}, which reweights $p(\cdot\,|\,x_t)$ toward the mean prediction of the last $W$ minutes (mixed with $\pi$ by weight $\lambda$), and offline forward--backward smoothing as a non-causal reference.
 
 \subsection{Personalization}
 \label{sec:pers}
@@ -156,9 +164,9 @@ which undoes the mixture prior and keeps only what was learned about the signals
 
 Activities come in long runs (Figure~\ref{fig:protocol}, top). Whenever a method uses a user's own labels, labeled and evaluated windows must therefore be separated in time. In the \textbf{main protocol}, each test user's recording is split into alternating 2-hour blocks with 10-minute buffers; all methods are scored on the same evaluation windows. In the \textbf{decay protocol}, a 3-hour anchor is labeled (three random anchors per user, 453 in total) and the gain of a method is measured as a function of the distance $d$ to the anchor,
 \begin{equation}
-\Delta(d)=F_1^{\,\text{fine-tuned}}(d)-F_1^{\,\text{cross-user}}(d).
+\Delta(d)=F_1^{\,\text{fine-tuned}}(d)-F_1^{\,\text{cross-user}}(d),
 \end{equation}
-We report accuracy, pooled macro-F1, and user-mean macro-F1 (macro-F1 computed per user, then averaged), with 95\% confidence intervals from bootstrap over users or $t$-intervals over folds$\times$draws.
+where $F_1(d)$ is pooled macro-F1 over windows at distance $d$. Windows are kept only if at least 90\% of their samples share one label (Appendix~\ref{app:impl}). We report accuracy, pooled macro-F1, and user-mean macro-F1 (macro-F1 computed per user over the classes present in that user's evaluated windows, then averaged), with 95\% confidence intervals from bootstrap over users or $t$-intervals over folds$\times$draws.
 
 % ================================================================ 4
 \section{Results}
@@ -169,11 +177,11 @@ We report accuracy, pooled macro-F1, and user-mean macro-F1 (macro-F1 computed p
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figs/fig_coverage.pdf}
-\caption{Macro-F1 on held-out users as a function of the number of users covered by the student's fixed 8{,}000-window budget (mean over 5 folds $\times$ 3 draws). KD improves on label-only training at every coverage level, and online HMM filtering adds a further 5--8 points on top of KD.}
+\caption{Macro-F1 on held-out users as a function of the number of users covered by the student's fixed 8{,}000-window budget (mean over 5 folds $\times$ 3 draws; one draw per fold at ``all''). KD improves on label-only training at every coverage level, and online HMM filtering adds a further 5--8 points on top of KD.}
 \label{fig:coverage}
 \end{figure*}
 
-A label-only student degrades as its data covers fewer users; the distilled student is better at every level (Figure~\ref{fig:coverage}). With only two users covered, KD adds 11.5 points (\ci{10.2}{12.9}). More notably, the compensation ratio is almost constant (Table~\ref{tab:rho}): for four classes, KD closes about 40\% of the coverage gap whether the student covers 2 users or 32. For ten classes, the direction is the same but the ratio is lower (0.06--0.31), consistent with a weaker teacher (macro-F1 0.40).
+A label-only student degrades as its data covers fewer users; the distilled student is better at every level (Figure~\ref{fig:coverage}). With only two users covered, KD adds 11.5 points\ci{10.2}{12.9}. More notably, the compensation ratio is almost constant (Table~\ref{tab:rho}): for four classes, KD closes about 40\% of the coverage gap whether the student covers 2 users or 32. For ten classes, the direction is the same but the ratio is lower (0.06--0.31), consistent with a weaker teacher (macro-F1 0.40). At $n\ge16$ the label-only gap is below 5 points, so $\rho_n$ is a ratio of small differences there and should be read as noisy, in particular the 0.06 at $n=32$ for ten classes.
 
 \begin{table}[t]
 \caption{Coverage gap (all users minus $n$ users, macro-F1 pts) and compensation ratio $\rho_n$ (Eq.~\ref{eq:rho}).}
@@ -201,14 +209,14 @@ $\rho_n$ & 0.17 & 0.24 & 0.31 & 0.21 & 0.06 \\
 
 That KD helps is not surprising. Whether it helps because soft targets regularize or because the teacher conveys something specific is the question. We hold Eq.~\eqref{eq:loss}, $\alpha$, $\tau$, and training fixed, and change only $q$:
 \begin{itemize}
-\item \textbf{Matched label smoothing (LS)}: $q_{\mathrm{LS}}=m\,e_y+\frac{1-m}{K-1}(\mathbf{1}-e_y)$ with $m$ equal to the average true-class mass of $q_{\mathrm{KD}}$, so LS is as soft as KD on average but carries no teacher information \citep[cf.][]{muller2019label}.
+\item \textbf{Matched label smoothing (LS)}: $q_{\mathrm{LS}}=m\,e_y+\frac{1-m}{K-1}(\mathbf{1}-e_y)$, where $e_y$ is the one-hot vector of $y$, with $m$ equal to the average true-class mass of $q_{\mathrm{KD}}$, so LS is as soft as KD on average but carries no teacher information \citep[cf.][]{muller2019label}.
 \item \textbf{Permuted (Perm)}: $q_{\mathrm{KD}}$ with its top class and top probability kept and the remaining probabilities randomly permuted. Entropy and top class are preserved; class relations are destroyed.
 \end{itemize}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figs/fig_mech.pdf}
-\caption{Compensation ratio for four soft targets with the same loss and training (4 classes).}
+\caption{Compensation ratio for four soft targets with the same loss and training (4 classes). The temporally smoothed target (Ctx) is discussed in \S\ref{sec:limits}.}
 \label{fig:mech}
 \end{figure}
 
@@ -228,29 +236,30 @@ Ctx (\S\ref{sec:limits}) & 0.04 & 0.02 & 0.91 & 0.17 \\
 \end{tabular}
 \end{table}
 
-Matched label smoothing adds only about 0.8 points over CE and closes almost none of the gap ($\rho_n=0.01$--$0.09$), so \textbf{the benefit is not regularization}. The permuted target keeps nearly all of it ($\rho_n=0.37$--$0.49$; KD$-$Perm $\le$1.1 points), so \textbf{it is not mainly class relations either} (Figure~\ref{fig:mech}, Table~\ref{tab:mech}). What both KD and Perm retain is the teacher's per-window confidence and its choice of top class. The teacher's top class disagrees with the label on 17\% of windows (24\% for 10 classes), namely the ambiguous ones, while LS is equally certain on every window and always agrees with the label. This matches the proposal's mechanism hypothesis after \citet{ojha2023knowledge}: \emph{soft labels tell the student how close each window lies to the teacher's decision boundary.} Class relations do matter once the full distribution is used downstream: with HMM filtering, KD exceeds Perm by 3.2 points at $n=2$ (4.5 for 10 classes), because the HMM consumes the whole posterior.
+Matched label smoothing adds only about 0.8 points over CE and closes almost none of the gap ($\rho_n=0.01$--$0.09$), so \textbf{the benefit is not regularization}. The permuted target keeps nearly all of it ($\rho_n=0.37$--$0.49$; KD$-$Perm $\le$1.1 points), so \textbf{it is not mainly class relations either} (Figure~\ref{fig:mech}, Table~\ref{tab:mech}). What both KD and Perm retain is the teacher's per-window confidence and its choice of top class. The teacher's top class disagrees with the label on 17\% of windows (24\% for 10 classes), namely the ambiguous ones, while LS is equally certain on every window and always agrees with the label. Because Perm keeps both, our controls cannot separate per-window confidence from the teacher's top-class choice. The result matches the proposal's mechanism hypothesis after \citet{ojha2023knowledge}, \emph{soft labels tell the student how close each window lies to the teacher's decision boundary}, and the per-example confidence effect identified by \citet{tang2020understanding}, here in a cross-user setting at a fixed data budget. Class relations do matter once the full distribution is used downstream: with HMM filtering, KD exceeds Perm by 3.2 points at $n=2$ (4.5 for 10 classes), because the HMM consumes the whole posterior.
 
 \subsection{Why reweighting does not help (RQ2)}
 \label{sec:rq2}
 
-Rare-class reweighting does not help. Under label-only training it hurts as coverage grows (10 classes, all users: $-2.8$\ci{-5.2}{-0.5}), while under KD it is nearly neutral. The interaction term $(\mathrm{KD{+}rw}-\mathrm{KD})-(\mathrm{CE{+}rw}-\mathrm{CE})$ is significantly positive at several levels ($+0.8$ to $+2.0$ points), confirming the proposal's \textbf{H2b}: the effect of reweighting depends on soft labels, which cancel its harm.
+Rare-class reweighting does not help. Under label-only training it hurts as coverage grows (10 classes, all users: $-2.8$\ci{-5.2}{-0.5}), while under KD it is nearly neutral. For ten classes, the interaction term $(\mathrm{KD{+}rw}-\mathrm{KD})-(\mathrm{CE{+}rw}-\mathrm{CE})$ is significantly positive at several levels ($+0.8$ to $+2.0$ points), supporting \textbf{H2b}: the effect of reweighting depends on soft labels, which cancel its harm. For four classes, where reweighting is nearly neutral under both objectives, the interaction is not significant.
 
-Class reweighting implicitly assumes that a new user differs mainly in their activity mix. We test this assumption directly with an oracle: the model's outputs are corrected with the user's \emph{true} class prior $\pi_u$ \citep{saerens2002adjusting}, the best any class reweighting could do. Table~\ref{tab:labelshift} shows that for four classes this oracle makes most users worse; its gain is uncorrelated with how far the user's prior deviates (Spearman 0.02). For ten classes it helps slightly, but no realistic estimate of $\pi_u$ recovers the benefit: priors from the user's other hours hurt, and EM fails.
+Class reweighting implicitly assumes that a new user differs mainly in their activity mix. We test this assumption directly with an oracle: the cross-user model's outputs are corrected with the user's \emph{true} class prior $\pi_u$ \citep{saerens2002adjusting}, the best any class reweighting could do. The two F1 metrics disagree in an informative way (Table~\ref{tab:labelshift}). On user-mean macro-F1, which averages over the classes each user actually performs, the oracle improves only 63 of 151 users for four classes, and its gain is uncorrelated with how far the user's prior deviates ($r_s=0.02$); for ten classes it helps slightly ($+1.2$ points, $r_s=0.22$). On pooled macro-F1, the same correction gains 3.8 and 14.5 points. The gap is consistent with rare classes: a prior that gives no mass to activities a user never performs removes false positives on those classes, which pooled macro-F1 penalizes and user-mean macro-F1 largely does not. Label shift therefore matters in the sense of \emph{which} rare classes a user performs, but correcting class proportions does not fix confusions among the classes the user does perform. No realistic estimate of $\pi_u$ substitutes for the oracle: EM fails, and priors from the user's other hours lower user-mean F1 (their pooled gain for ten classes comes from adjacent hours, see \S\ref{sec:decay}).
 
 \begin{table}[t]
-\caption{Label-shift diagnosis: change in user-mean macro-F1 (pts) relative to the cross-user model (60-min blocks). ``Better'': users improved out of 151.}
+\caption{Label-shift diagnosis: change relative to the cross-user model (pts, 60-min blocks). User: user-mean macro-F1; pooled: pooled macro-F1; better: users improved on user-mean macro-F1, out of 151. ``Other hours'': prior from the user's labeled blocks.}
 \label{tab:labelshift}
 \centering\small
-\begin{tabular}{@{}lrrrr@{}}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-& \multicolumn{2}{c}{4 classes} & \multicolumn{2}{c}{10 classes} \\
-\cmidrule(lr){2-3}\cmidrule(l){4-5}
-Prior used & $\Delta$ & better & $\Delta$ & better \\
+& \multicolumn{3}{c}{4 classes} & \multicolumn{3}{c}{10 classes} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Prior used & user & pooled & better & user & pooled & better \\
 \midrule
-pooled test users & $-0.14$ & 75 & $-0.23$ & 69 \\
-oracle $\pi_u$ & $-0.62$ & 63 & $+1.19$ & 91 \\
-user's other hours & $-2.40$ & 51 & $-1.51$ & 62 \\
-EM, unlabeled & $-8.84$ & 21 & $-11.03$ & 9 \\
+all test users & $-0.14$ & $-0.09$ & 75 & $-0.23$ & $+0.11$ & 69 \\
+oracle $\pi_u$ & $-0.62$ & $+3.78$ & 63 & $+1.19$ & $+14.48$ & 91 \\
+other hours & $-2.40$ & $+1.32$ & 51 & $-1.51$ & $+10.42$ & 62 \\
+EM, unlabeled & $-8.84$ & $-2.05$ & 21 & $-11.03$ & $-0.89$ & 9 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -262,28 +271,28 @@ EM, unlabeled & $-8.84$ & 21 & $-11.03$ & 9 \\
 \label{fig:ethogram}
 \end{figure}
 
-The reason is visible in Figure~\ref{fig:ethogram}: the activity mix changes hour by hour. Within one user, the prior of alternating blocks differs almost as much as priors differ between users (median JS divergence 0.011 vs.\ 0.018 for 4 classes; 0.026 vs.\ 0.046 for 10 classes). \textbf{The mix moves with time, not with the person.} This observation directs the rest of the study.
+The reason is visible in Figure~\ref{fig:ethogram}: the activity mix changes hour by hour. Within one user, the class priors of alternating 60-minute blocks differ by more than half as much as a user's prior differs from the pooled prior (median JS divergence 0.011 vs.\ 0.018 for 4 classes; 0.026 vs.\ 0.046 for 10 classes). \textbf{The mix moves with time nearly as much as with the person.} This observation directs the rest of the study.
 
 \subsection{The twist: a user's labels mostly buy time}
 \label{sec:decay}
 
-If the first two sources are limited, the natural remedy is to label some of the user's data and fine-tune. Our first experiment suggested this works well: with 60-minute interleaved blocks and no buffer, personalization improved macro-F1 by 6.6 points (\ci{5.4}{7.9}) and helped 119 of 151 users. But in that split, labeled blocks sit right next to evaluation blocks. With 2-hour blocks and 10-minute buffers, the gain shrank to 3.2 points of macro-F1 and 0.8 points of user-mean F1 (\ci{-0.6}{2.0}), although the label budget dropped by only 13\%.
+If the first two sources are limited, the natural remedy is to label some of the user's data and fine-tune. Our first experiment suggested this works well: with 60-minute interleaved blocks and no buffer, personalization improved macro-F1 by 6.6 points\ci{5.4}{7.9} and helped 119 of 151 users. But in that split, labeled blocks sit right next to evaluation blocks. With 2-hour blocks and 10-minute buffers, the gain shrank to 3.2 points of macro-F1 and 0.8 points of user-mean F1\ci{-0.6}{2.0}, although the label budget dropped by only 13\%. Both runs predate replay mixing (Appendix~\ref{app:fixes}); with replay, the buffered gain is 2.7 points of user-mean F1 (Figure~\ref{fig:main}).
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figs/fig_decay.pdf}
-\caption{Gain $\Delta(d)$ from fine-tuning on a 3-hour labeled anchor, by time distance $d$ to the anchor (95\% bootstrap CIs over users).}
+\caption{Gain $\Delta(d)$ from fine-tuning on a 3-hour labeled anchor, by time distance $d$ to the anchor (95\% bootstrap CIs over users). Diamonds: correcting the outputs with the anchor's class frequencies only, without fine-tuning; beyond 2\,h this falls to $-9$ to $-47$ points (Appendix~\ref{app:full}, E5).}
 \label{fig:decay}
 \end{figure}
 
-The decay protocol quantifies the effect (Figure~\ref{fig:decay}). Within half an hour of the labeled hours, personalization gains 6.1 points (4 classes) and 14.9 points (10 classes). Beyond six hours, the gain is about zero or negative. A large part of the nearby gain needs no feature learning at all: correcting the outputs with the anchor's own class frequencies recovers about three quarters of it for ten classes (+11.2 of +14.9 points within 30 minutes). Personalization thus learns \emph{what this hour looks like}, not who the person is. Evaluations that place labeled and test data next to each other overstate it.
+The decay protocol quantifies the effect (Figure~\ref{fig:decay}). Within half an hour of the labeled hours, personalization gains 6.1 points (4 classes) and 14.9 points (10 classes). Beyond six hours, the gain is about zero or negative. A large part of the nearby gain needs no feature learning at all: correcting the outputs with the anchor's own class frequencies recovers about three quarters of it for ten classes (+11.2 of +14.9 points within 30 minutes). Personalization thus mostly learns \emph{what this hour looks like} rather than who the person is. Evaluations that place labeled and test data next to each other overstate it. Distance is partly confounded with time of day: far windows tend to fall in the opposite phase of the day, often sleep, which most anchors lack. The prior-corrected analysis in \S\ref{sec:limits} removes the copied class mix and still finds only a small person-level gain.
 
-We also ruled out two alternative explanations. The gain is not concentrated in users with rare occupational activities: none of the ten users who benefit most has any manual work, and correlations with every class share are weak ($|\rho_{\mathrm{Spearman}}|\le0.20$). And per-user feature normalization, which would correct an individual ``intensity scale'' without labels, hurts rather than helps ($-3.8$ points of user-mean F1), because a person's statistics are confounded by their own activity mix.
+We also ruled out two alternative explanations. The gain is not concentrated in users with rare occupational activities: none of the ten users who benefit most has any manual work, and Spearman correlations with every class share are weak ($|r_s|\le0.20$). And per-user feature normalization, which would correct an individual ``intensity scale'' without labels, hurts rather than helps ($-3.8$ points of user-mean F1), because a person's statistics are confounded by their own activity mix.
 
 \subsection{Time instead of labels}
 \label{sec:time}
 
-If the gain comes from temporal persistence, it should be available without labels, from the model's own predictions over time. Figure~\ref{fig:main} compares the zero-label methods of \S\ref{sec:hmm} with personalization on identical evaluation windows (main protocol). \textbf{The online HMM beats personalization with 7.6 hours of labels by 2.65 points of user-mean macro-F1} (\ci{1.50}{3.89}; 111 of 151 users) for four classes, and by 1.49 points (\ci{0.25}{2.80}) for ten classes. Tuned hyper-parameters are stable across folds ($W=5$--10 minutes, $\beta=0.25$--0.75). The tempering exponent $\beta$ matters for ten classes: with $\beta=1$, the filter over-predicts rare classes and accuracy drops by 2.3 points; with tuned $\beta$, accuracy improves by 6.7 points.
+If the gain comes from temporal persistence, it should be available without labels, from the model's own predictions over time. Figure~\ref{fig:main} compares the zero-label methods of \S\ref{sec:hmm} with personalization on identical evaluation windows (main protocol); all methods in this section start from the cross-user model. \textbf{The online HMM beats personalization with 7.6 hours of labels by 2.65 points of user-mean macro-F1}\ci{1.50}{3.89}, and is better for 111 of 151 users, for four classes; for ten classes the margin is 1.49 points\ci{0.25}{2.80}. Accuracy agrees. Pooled macro-F1 agrees for four classes but not for ten, where personalization reaches 0.535 against 0.486 for the HMM (Appendix~\ref{app:full}, E7), because it learns rare, person-specific classes. Tuned hyper-parameters are stable across folds ($W=5$--10 minutes, $\beta=0.25$--0.75). The tempering exponent $\beta$ matters for ten classes: with $\beta=1$, the filter over-predicts rare classes and accuracy drops by 2.3 points; with tuned $\beta$, accuracy improves by 6.7 points.
 
 \begin{figure}[t]
 \centering
@@ -297,17 +306,17 @@ The two sources are complementary. Time corrects common activities; labels remai
 \subsection{Teacher and time together}
 \label{sec:together}
 
-Teacher and time supply different information, across users and within a user, so their gains add up. Online HMM filtering adds 5--8 points on top of KD at every coverage level (Figure~\ref{fig:coverage}). With full coverage, the distilled student with HMM reaches 0.770 macro-F1, close to the teacher with HMM (0.774) at a fraction of the size.
+Teacher and time supply different information, across users and within a user, and their gains are complementary. Online HMM filtering adds 5--8 points on top of KD at every coverage level (Figure~\ref{fig:coverage}). At low coverage the combination is super-additive: at $n=2$ (4 classes), KD with HMM exceeds the label-only student by 18.8 points, more than KD alone ($+11.5$) and HMM alone ($+3.4$) combined; for ten classes, the HMM adds only 1.0 point to the label-only student but 5.5 points to the distilled one. At full coverage it is sub-additive ($+10.0$ against $+3.4$ and $+8.9$): the label-only student with HMM (0.758) is already close to the distilled student with HMM (0.770) and the teacher with HMM (0.774). KD thus matters most when coverage is narrow, and there its posteriors are what make the HMM effective.
 
 \subsection{Where each source stops}
 \label{sec:limits}
 
 \paragraph{Distilling time into the student fails.} Since the teacher with HMM is more accurate, one might distill its temporally smoothed posteriors (``Ctx'', forward--backward over each training user's day). These targets are more accurate on training users (0.83 $\to$ 0.91 for 4 classes), yet the student gets worse: $-8.8$ points at $n=2$, with $\rho_n$ falling to 0.05--0.32. Table~\ref{tab:mech} explains why. The smoothed targets are nearly hard labels (entropy 0.93 $\to$ 0.04), which erases exactly the per-window confidence that carries KD. Teacher and time should be used separately: the teacher at training time, time at inference.
 
-\paragraph{Pseudo-label personalization finds little person-specific signal.} We fine-tuned on HMM-smoothed pseudo-labels from an 8-hour unlabeled segment of the user and evaluated far from that segment (Table~\ref{tab:pseudo}). Far away, the fine-tuned model is worse than the baseline, and the same holds when fine-tuning on the segment's \emph{true} labels, so pseudo-label quality is not the cause. The cause is the copied activity mix: the prior correction of Eq.~\eqref{eq:pc} removes the far-away harm. Once prior and features are decoupled, however, little transferable person-specific gain remains (+1.5 to +1.8 points with true labels, CIs including zero; about zero with pseudo-labels). The one consistent person-level signal is MVPA, whose F1 improves at every distance with prior-corrected true labels (+5.9 to +16.2 points). This is consistent with individual intensity scales, but it requires real labels.
+\paragraph{Pseudo-label personalization finds little person-specific signal.} We fine-tuned the cross-user model on HMM-smoothed pseudo-labels (posterior $\ge0.7$) from an 8-hour unlabeled segment of the user and evaluated far from that segment (Table~\ref{tab:pseudo}). Far away, the fine-tuned model is worse than the baseline, and the same holds when fine-tuning on the segment's \emph{true} labels, so pseudo-label quality is not the cause. The cause is the copied activity mix: the prior correction of Eq.~\eqref{eq:pc} removes the far-away harm. Once prior and features are decoupled, however, little transferable person-specific gain remains (+1.5 to +1.8 points with true labels, CIs including zero; about zero with pseudo-labels). The one consistent person-level signal is MVPA, whose F1 improves at every distance with prior-corrected true labels (+5.9 to +16.2 points). This is consistent with individual intensity scales, but it requires real labels.
 
 \begin{table}[t]
-\caption{Pseudo-label personalization: macro-F1 change (pts) relative to the cross-user model with online HMM, by distance to the 8-hour segment (4 classes). ``pc'': prior-corrected (Eq.~\ref{eq:pc}).}
+\caption{Pseudo-label personalization: macro-F1 change (pts) relative to the cross-user model with online HMM, by distance to the 8-hour segment (4 classes). All rows include online HMM filtering. ``pc'': prior-corrected (Eq.~\ref{eq:pc}).}
 \label{tab:pseudo}
 \centering\small
 \begin{tabular}{@{}lrrrrr@{}}
@@ -325,25 +334,25 @@ true labels, pc & $+5.1$ & $+2.6$ & $+1.9$ & $+1.5$ & $+1.8$ \\
 % ================================================================ 5
 \section{Discussion}
 
-\paragraph{Back to the practical question.} Collecting more users helps, and with KD a student recovers about 40\% of the coverage gap at a fixed data budget. Class reweighting does not target the problem. Asking new users for labels is less valuable than proximity-based evaluations suggest. Exploiting time needs no labels and helps most.
+\paragraph{Back to the practical question.} Collecting more users helps, and with KD a student recovers about 40\% of the coverage gap at a fixed data budget. Class reweighting does not target the problem. Asking new users for labels is less valuable than proximity-based evaluations suggest. Exploiting time needs no labels and helps most on user-mean macro-F1; labels remain the way to learn rare, person-specific classes.
 
 \paragraph{A recipe.} Distill the teacher into a compact student, then run an online HMM over its posteriors at inference. Neither step requires labels from the new user, and the filter's on-device cost is negligible. A labeling budget, if available, is best spent on rare person-specific activities, with the prior correction applied when fine-tuning.
 
 \paragraph{An evaluation lesson.} Whenever a method may use a test user's own data, its benefit should be reported against time distance. Otherwise it may measure the persistence of activities near the labeled data rather than the method.
 
-\paragraph{Why teacher and time are complementary.} KD transfers per-window confidence and a full class distribution; the HMM consumes exactly that distribution together with temporal persistence. This is why their gains add up, and why folding time into the targets breaks KD.
+\paragraph{Why teacher and time are complementary.} KD transfers per-window confidence and a full class distribution; the HMM consumes exactly that distribution together with temporal persistence. This is why they are complementary, and why folding time into the targets breaks KD.
 
 % ================================================================ 6
 \section{Limitations}
 
-All conclusions come from a single dataset. The teacher is a tree ensemble on hand-crafted features rather than a pretrained network \citep{yuan2024selfsupervised}; stronger representations could change the size of the cross-user gap and the relative value of each source, and testing this is our most important next step. HMM smoothing itself is not new; our contribution is the analysis of why personalization gains are mostly temporal and a fair comparison of KD, personalization, and temporal adaptation on identical windows. KD hyper-parameters were fixed at $\alpha=0.5$, $\tau=2$. Relative to the proposal, oversampling and two further reweighting rules were not run once rare-class reweighting proved null, and we report confidence intervals without a formal multiple-comparison correction.
+All conclusions come from a single dataset. The teacher is a tree ensemble on hand-crafted features rather than a pretrained network \citep{yuan2024selfsupervised}; stronger representations could change the size of the cross-user gap and the relative value of each source, and testing this is our most important next step. HMM smoothing itself is not new; our contribution is the analysis of why personalization gains are mostly temporal and a fair comparison of KD, personalization, and temporal adaptation on identical windows. Each participant contributes about one day, so person-level and day-level effects cannot be separated, and time distance in the decay protocol is partly confounded with time of day. Windows with mixed labels are dropped, which removes many activity transitions and gives the HMM a cleaner sequence than a deployed tracker would see. Personalization hyper-parameters were fixed (Appendix~\ref{app:impl}), while the HMM's $\beta$ and the local prior's $W$ and $\lambda$ were tuned on validation users; better-tuned fine-tuning could narrow the gap. We did not personalize the distilled student itself. KD hyper-parameters were fixed at $\alpha=0.5$, $\tau=2$. The $t$-intervals over folds$\times$draws treat draws within a fold as independent and are therefore optimistic, and $\rho_n$ is noisy where the coverage gap is small. Relative to the proposal, oversampling and two further reweighting rules were not run once rare-class reweighting proved null, and we report confidence intervals without a formal multiple-comparison correction.
 
 % ================================================================ 7
 \section{Conclusion}
 
-A compact activity model on a new user can borrow from two places that need none of that user's labels: a teacher's knowledge, which closes about 40\% of the coverage gap by teaching how sure to be on each window, and time, which a nearly free online filter turns into gains larger than those from hours of user labels. A user's labels are overrated because, mostly, they buy time. For a new user, the most useful information is not their labels but what they were just doing.
+A compact activity model on a new user can borrow from two places that need none of that user's labels: a teacher's knowledge, which closes about 40\% of the coverage gap by teaching how sure to be on each window, and time, which a nearly free online filter turns into larger gains in user-mean macro-F1 than hours of user labels. A user's labels are overrated because, mostly, they buy time. For a new user, the most useful information is not their labels but what they were just doing.
 
-\bibliographystyle{plainnat}
+\bibliographystyle{abbrvnat}
 \bibliography{refs}
 
 % ================================================================ appendix
@@ -362,13 +371,13 @@ This appendix records every experiment we ran, in chronological order (E1--E11),
 
 \paragraph{Splits.} 5 folds by user (seed 0, identical across all scripts); per fold about 30 test, 12 validation, and 108--109 training users.
 
-\paragraph{Models.} Teacher / cross-user model: \texttt{HistGradientBoostingClassifier} (300 iterations, learning rate 0.1), temperature-scaled on validation users. Student: MLP 36--128--64--$K$ (ReLU), Adam (lr $10^{-3}$, weight decay $10^{-4}$), 3{,}000 steps, batch 256; gradients verified by finite differences (relative error $3\times10^{-9}$). Personalization: warm-start boosting, 30 extra rounds, lr 0.05, L2 10, at most 15 leaves, at least 20 samples per leaf, 20{,}000 replay windows, user share 0.5. HMM: add-one-smoothed transitions from training users, gaps above 10 minutes reset the state, $\beta\in\{0,0.25,0.5,0.75,1\}$; local prior $W\in\{2,5,10,20,30\}$ minutes, $\lambda\in\{0.5,0.75,1\}$; selection on validation users by the mean of accuracy and macro-F1.
+\paragraph{Models.} Teacher / cross-user model: \texttt{HistGradientBoostingClassifier} (up to 300 iterations with scikit-learn's default early stopping on a random 10\% of training windows, learning rate 0.1), temperature-scaled on validation users. Student: MLP 36--128--64--$K$ (ReLU), Adam (lr $10^{-3}$, weight decay $10^{-4}$), 3{,}000 steps, batch 256; gradients verified by finite differences (relative error $3\times10^{-9}$). Personalization: warm-start boosting, 30 extra rounds, lr 0.05, L2 10, at most 15 leaves, at least 20 samples per leaf, 20{,}000 replay windows, user share 0.5. HMM: add-one-smoothed transitions from training users, gaps above 10 minutes reset the state, $\beta\in\{0,0.25,0.5,0.75,1\}$; local prior $W\in\{2,5,10,20,30\}$ minutes, $\lambda\in\{0.5,0.75,1\}$; selection on validation users by the mean of accuracy and macro-F1.
 
 \paragraph{Class distributions.} 4 classes (pooled share): sleep 0.373, sedentary 0.396, light 0.183, MVPA 0.048; JS divergence of user priors to the pooled prior: median 0.018, 90th percentile 0.049. 10 classes: sitting 0.357, sleep 0.373, household 0.069, walking 0.063, mixed 0.042, vehicle 0.038, standing 0.032, manual work 0.011, bicycling 0.010, sports 0.006; JS median 0.046, 90th percentile 0.084.
 
 \section{Experiment log}
 
-\begin{table}[h]
+\begin{table}[H]
 \centering\small
 \begin{tabular}{@{}lp{0.3\textwidth}p{0.29\textwidth}p{0.3\textwidth}@{}}
 \toprule
@@ -390,12 +399,13 @@ E11 & KD mechanism controls & What does KD transfer? & Per-window confidence \\
 \end{table}
 
 \section{Full results}
+\label{app:full}
 
 \subsection*{E1. Prior correction, first version (superseded)}
 Each test user's recording was split into time-ordered halves; the second half was evaluated. 4 classes (accuracy / macro-F1 / user-mean F1): cross-user 0.7705 / 0.7006 / 0.6750; oracle prior 0.7962 / 0.7496 / 0.6659; first-half prior 0.7295 / 0.6695 / 0.6102; EM prior 0.7541 / 0.6888 / 0.5946; ``within-user'' 0.7752 / 0.7128 / 0.6826. The oracle hurt 79/151 users. \emph{Why superseded:} the two halves differ systematically (night vs.\ day), and the within-user reference added each test user's $\approx$3{,}000 windows to $\approx$650{,}000 training windows, so it did not personalize. Its gap to the baseline was near zero, making ratios meaningless.
 
 \subsection*{E2. Prior correction, corrected (60-minute interleaved blocks, no buffer)}
-\begin{table}[h]
+\begin{table}[H]
 \centering\small
 \begin{tabular}{@{}lccc|ccc@{}}
 \toprule
@@ -415,7 +425,7 @@ personalized & 0.8337 & 0.7806 & 0.7466 & 0.7688 & 0.5657 & 0.5053 \\
 10 classes: oracle user F1 $+1.19$\ci{0.44}{1.91}, 91 better; Spearman 0.221 ($p=0.006$); personalized user F1 $+6.04$\ci{4.94}{7.13}, 128 better. Main confusions of the cross-user model: standing $\to$ sitting 0.69; vehicle $\to$ sitting 0.40; manual work $\to$ household 0.43, $\to$ walking 0.27.
 
 \subsection*{E3. Per-user normalization and leakage check (4 classes)}
-\begin{table}[h]
+\begin{table}[H]
 \centering\small
 \begin{tabular}{@{}lcccc|cccc@{}}
 \toprule
@@ -439,7 +449,7 @@ With buffers, personalized (all) vs.\ cross-user: acc $+1.96$\ci{0.95}{2.85}, ma
 Spearman correlation between per-user gain and class share: bicycling $-0.08$, household $+0.05$, manual work $+0.08$, mixed $+0.16$ ($p=0.047$), sitting $-0.20$ ($p=0.016$), sleep $-0.11$, sports $+0.11$, standing $+0.09$, vehicle $+0.10$, walking $+0.16$ ($p=0.051$). None of the ten largest gainers has any manual work.
 
 \subsection*{E5. Time-distance decay (3-hour anchors, 453 anchors)}
-\begin{table}[h]
+\begin{table}[H]
 \centering\small
 \begin{tabular}{@{}llrrrrr@{}}
 \toprule
@@ -459,7 +469,7 @@ Anchors contain a median of 2.34 labeled hours and 2 of 4 (4 of 10) classes. The
 4 classes, user F1 change: local prior $+4.88$ (143 better), online HMM $+5.93$ (133), offline HMM $+8.17$ (139). 10 classes: local prior acc $+4.08$ / user F1 $+5.19$ (148); online HMM acc $-2.27$ / user F1 $+4.96$ (126); offline HMM acc $-1.08$ / user F1 $+6.43$. The accuracy drop motivated the exponent $\beta$; the local-prior window was selected at the grid edge (10 min), motivating a wider grid.
 
 \subsection*{E7. Main table (2-hour blocks, 10-minute buffers, identical windows)}
-\begin{table}[h]
+\begin{table}[H]
 \centering\small
 \begin{tabular}{@{}lccccc|ccc@{}}
 \toprule
@@ -477,8 +487,8 @@ personalized + HMM & 7.6 h & yes & 0.8696 & 0.8177 & 0.7751 & 0.8052 & 0.6236 & 
 \end{table}
 Users better than cross-user (4 / 10 classes): local prior 143 / 147; online HMM 133 / 134; offline HMM 142 / 143; personalized 104 / 121; personalized + HMM 129 / 140. Per-class F1, 4 classes (cross-user / online HMM / personalized / personalized + HMM): light 0.660 / 0.727 / 0.700 / 0.756; MVPA 0.550 / 0.595 / 0.619 / 0.678; sedentary 0.797 / 0.863 / 0.827 / 0.879; sleep 0.893 / 0.951 / 0.912 / 0.958.
 
-\subsection*{E8, E9, E11. Distillation experiments (macro-F1, mean over 5 folds $\times$ 3 draws)}
-\begin{table}[h]
+\subsection*{E8, E9, E11. Distillation experiments (macro-F1, mean over 5 folds $\times$ 3 draws; one draw per fold at ``all'')}
+\begin{table}[H]
 \centering\small
 \begin{tabular}{@{}lcccccccccc@{}}
 \toprule
@@ -511,7 +521,7 @@ Pseudo-label quality: 98.4\% of segment windows kept at confidence $\ge$0.7, acc
 
 \section{Design corrections made during the study}
 \label{app:fixes}
-\begin{table}[h]
+\begin{table}[H]
 \centering\small
 \begin{tabular}{@{}lll@{}}
 \toprule

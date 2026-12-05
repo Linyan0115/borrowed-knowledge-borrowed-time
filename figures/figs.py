@@ -13,9 +13,13 @@ TEAL, AMBER, SLATE, LIGHT, BRICK, GREEN, PALE = MAROON, BLUE, GRAY, "#F3F3F3", G
 plt.rcParams.update({"font.family": "Liberation Sans", "mathtext.fontset": "cm", "font.size": 11,
                      "axes.edgecolor": SLATE, "axes.labelcolor": INK, "xtick.color": INK, "ytick.color": INK})
 DPI = 250
+# the two real-data plots (ethogram, walk3) are placed at column width; use the paper's serif style and sizes
+PAPER_RC = {"font.family": "serif", "font.serif": ["Liberation Serif", "DejaVu Serif"], "mathtext.fontset": "stix",
+            "font.size": 7, "axes.linewidth": 0.6}
 import os
 os.makedirs('fig', exist_ok=True)
 D = np.load("fig/realdata.npy", allow_pickle=True).item()
+A_COL, B_COL = GREEN, "#4A4A4A"   # protocol blocks: distinct from every activity colour
 CLS = {"sleep": BLUE, "sedentary": "#C8CDD3", "light": "#D8B871", "moderate-vigorous": MAROON}
 NICE = {"sleep": "sleep", "sedentary": "sedentary", "light": "light", "moderate-vigorous": "MVPA"}
 
@@ -25,7 +29,13 @@ def save(fig, name, transparent=False):
     plt.close(fig)
 
 
-def ethogram_rows(ax, users, y0=0, h=0.7, gap=0.35, label=True):
+def day_span(users):
+    """(first start, last end) in hours since midnight of the first day, over the given users."""
+    st = [pd.Timestamp(D[u]["t0"]).hour + pd.Timestamp(D[u]["t0"]).minute / 60 for u in users]
+    return min(st), max(s + len(D[u]["minute"]) / 60 for s, u in zip(st, users))
+
+
+def ethogram_rows(ax, users, y0=0, h=0.7, gap=0.35, label=True, fs=10, label_x=None):
     for i, u in enumerate(users):
         m = D[u]["minute"]
         t0 = pd.Timestamp(D[u]["t0"])
@@ -41,44 +51,47 @@ def ethogram_rows(ax, users, y0=0, h=0.7, gap=0.35, label=True):
             j = k
         ax.add_patch(Rectangle((start_h, y), len(m) / 60, h, fill=False, ec=SLATE, lw=0.6))
         if label:
-            ax.text(start_h - 0.4, y + h / 2, f"user {u[-1]}", ha="right", va="center", fontsize=10, color=INK)
+            ax.text((start_h if label_x is None else label_x) - 0.4, y + h / 2, f"user {u[-1]}", ha="right", va="center",
+                    fontsize=fs, color=INK)
 
 
 # ---------------------------------------------------------------- 1. ethogram (3 users)
-fig, ax = plt.subplots(figsize=(7.2, 2.3))
-ethogram_rows(ax, ["P001", "P002", "P003"])
-ax.set_xlim(-1.8, 31)
-ax.set_ylim(-0.25, 3 * 1.05)
-ticks = list(range(0, 31, 6))
-ax.set_xticks(ticks)
-ax.set_xticklabels([f"{t % 24:02d}:00" for t in ticks])
-ax.set_yticks([])
-for s in ("left", "right", "top"):
-    ax.spines[s].set_visible(False)
-handles = [Rectangle((0, 0), 1, 1, color=c) for c in CLS.values()] + [Rectangle((0, 0), 1, 1, fc="white", ec=SLATE)]
-ax.legend(handles, [NICE[k] for k in CLS] + ["unlabeled"], ncol=5, loc="upper center", bbox_to_anchor=(0.5, -0.22),
-          frameon=False, fontsize=10, handlelength=1.2)
-ax.set_title("Real CAPTURE-24 days: activities come in long runs, and the mix changes over the day",
-             fontsize=10.5, color=INK, loc="left")
-save(fig, "ethogram")
+with plt.rc_context(PAPER_RC):
+  fig, ax = plt.subplots(figsize=(3.4, 1.3))
+  lo, hi = day_span(["P001", "P002", "P003"])
+  ethogram_rows(ax, ["P001", "P002", "P003"], fs=7, label_x=lo)
+  ax.set_xlim(lo - 2.4, hi + 0.3)
+  ax.set_ylim(-0.25, 3 * 1.05)
+  ticks = list(range(int(np.ceil(lo / 6) * 6), int(hi) + 1, 6))
+  ax.set_xticks(ticks)
+  ax.set_xticklabels([f"{t % 24:02d}:00" for t in ticks])
+  ax.tick_params(labelsize=6.5, length=2)
+  ax.set_yticks([])
+  for s in ("left", "right", "top"):
+      ax.spines[s].set_visible(False)
+  handles = [Rectangle((0, 0), 1, 1, color=c) for c in CLS.values()] + [Rectangle((0, 0), 1, 1, fc="white", ec=SLATE)]
+  ax.legend(handles, [NICE[k] for k in CLS] + ["unlabeled"], ncol=5, loc="upper center", bbox_to_anchor=(0.5, -0.3),
+            frameon=False, fontsize=6.5, handlelength=1.0, columnspacing=0.9)
+  save(fig, "ethogram")
 
 # ---------------------------------------------------------------- 2. same activity, three people
-fig, axes = plt.subplots(1, 3, figsize=(7.4, 1.9), sharey=True)
-for ax, u in zip(axes, ["P001", "P002", "P003"]):
-    w = D[u]["walk"]
-    t = np.arange(len(w)) / 100
-    for k, c in zip(range(3), [TEAL, AMBER, SLATE]):
-        ax.plot(t[:500], w[:500, k], color=c, lw=1.0)
-    ax.set_title(f"user {u[-1]} · walking", fontsize=10, color=INK)
-    ax.set_xlabel("seconds", fontsize=9)
-    ax.tick_params(labelsize=8)
-    for s in ("right", "top"):
-        ax.spines[s].set_visible(False)
-axes[0].set_ylabel("acceleration (g)", fontsize=9)
-fig.tight_layout(w_pad=0.8, rect=(0, 0, 1, 0.9))
-fig.legend([Line2D([0], [0], color=c, lw=1.5) for c in (TEAL, AMBER, SLATE)], ["x", "y", "z"], ncol=3,
-           loc="upper right", frameon=False, fontsize=8.5, bbox_to_anchor=(1.0, 1.02))
-save(fig, "walk3")
+with plt.rc_context(PAPER_RC):
+  fig, axes = plt.subplots(1, 3, figsize=(3.4, 1.35), sharey=True)
+  for ax, u in zip(axes, ["P001", "P002", "P003"]):
+      w = D[u]["walk"]
+      t = np.arange(len(w)) / 100
+      for k, c in zip(range(3), [TEAL, AMBER, SLATE]):
+          ax.plot(t[:500], w[:500, k], color=c, lw=0.7)
+      ax.set_title(f"user {u[-1]} · walking", fontsize=7, color=INK, pad=2)
+      ax.set_xlabel("seconds", fontsize=6.5, labelpad=1)
+      ax.tick_params(labelsize=6, length=2, pad=1)
+      for s in ("right", "top"):
+          ax.spines[s].set_visible(False)
+  axes[0].set_ylabel("acceleration (g)", fontsize=6.5, labelpad=1)
+  fig.tight_layout(w_pad=0.4, rect=(0, 0, 1, 0.88))
+  fig.legend([Line2D([0], [0], color=c, lw=1.2) for c in (TEAL, AMBER, SLATE)], ["x", "y", "z"], ncol=3,
+             loc="upper right", frameon=False, fontsize=6.5, bbox_to_anchor=(1.0, 1.03), handlelength=1.4)
+  save(fig, "walk3")
 
 # ---------------------------------------------------------------- 3. framework (ICML style)
 fig = plt.figure(figsize=(10.4, 4.07))
@@ -138,7 +151,7 @@ chips = [("KD", TEAL), ("LS", SLATE), ("Perm", AMBER), ("Ctx", BRICK)]
 for i, (t, c) in enumerate(chips):
     rbox(4.58 + i * 0.52, 2.38, 0.46, 0.3, c, r=0.05)
     ax.text(4.81 + i * 0.52, 2.53, t, ha="center", va="center", fontsize=8.5, color="white", weight="bold")
-ax.text(5.6, 2.18, "target variants (controls)", ha="center", fontsize=8.5, color=SLATE)
+ax.text(5.6, 2.18, "target variants", ha="center", fontsize=8.5, color=SLATE)
 # student
 rbox(2.55, 0.55, 1.65, 1.05, AMBER)
 ax.text(3.375, 1.23, r"Student $f_S$", ha="center", fontsize=12, color="white", weight="bold")
@@ -175,22 +188,22 @@ for i, lab in enumerate(ts):
     arrow(x0 + 0.55, 2.18, x0 + 0.55, 2.0, c=SLATE)
     # HMM state
     ax.add_patch(Circle((x0 + 0.55, 0.95), 0.25, fc=TEAL if i == 2 else "white", ec=TEAL, lw=1.4, zorder=4))
-    ax.text(x0 + 0.55, 0.95, r"$\alpha_{%s}$" % ("t-2" if i == 0 else "t-1" if i == 1 else "t"), ha="center",
+    ax.text(x0 + 0.55, 0.95, r"$\gamma_{%s}$" % ("t-2" if i == 0 else "t-1" if i == 1 else "t"), ha="center",
             va="center", fontsize=9.5, color="white" if i == 2 else TEAL, zorder=5)
     arrow(x0 + 0.55, 1.42, x0 + 0.55, 1.22, c=SLATE)
     if i < 2:
         arrow(x0 + 0.82, 0.95, x0 + 1.73, 0.95, c=TEAL, lw=1.6)
         ax.text(x0 + 1.28, 1.05, r"$A^{\Delta t}$", ha="center", fontsize=10.5, color=TEAL)
 ax.text(7.25, 1.7, r"$p_S(y\,|\,x)$", fontsize=10, color=INK, rotation=90, va="center")
-ax.text(9.45, 0.38, r"online filter: $\alpha_t\propto(\alpha_{t-1}A^{\Delta t})\odot p_S(\cdot|x_t)/\pi^{\beta}$, "
-        r"$\;\hat y_t=\arg\max_k\alpha_t(k)$", ha="center", fontsize=10.5, color=INK)
+ax.text(9.45, 0.38, r"online filter: $\gamma_t\propto(\gamma_{t-1}A^{\Delta t})\odot p_S(\cdot|x_t)/\pi^{\beta}$, "
+        r"$\;\hat y_t=\arg\max_k\gamma_t(k)$", ha="center", fontsize=10.5, color=INK)
 ax.text(11.62, 0.95, r"$\hat y_t$", ha="left", va="center", fontsize=12, color=TEAL, weight="bold")
 arrow(10.7, 0.95, 11.58, 0.95, c=TEAL, lw=1.6)
 save(fig, "framework")
 
 # ---------------------------------------------------------------- 4. evaluation protocol (with real day)
-fig = plt.figure(figsize=(9.6, 3.3))
-ax = fig.add_axes([0.08, 0.14, 0.9, 0.82])
+fig = plt.figure(figsize=(9.6, 3.4))
+ax = fig.add_axes([0.08, 0.15, 0.9, 0.81])
 m = D["P001"]["minute"]; t0 = pd.Timestamp(D["P001"]["t0"]); sh = t0.hour + t0.minute / 60
 L = len(m) / 60
 ax.set_xlim(sh - 0.2, sh + L + 0.2); ax.set_ylim(0, 3.3); ax.axis("off")
@@ -201,7 +214,7 @@ ax.text(sh - 0.35, 2.7, "one real day\n(user 1)", ha="right", va="center", fonts
 for b in range(int(np.ceil(L / 2))):
     xb = sh + 2 * b
     w = min(2, sh + L - xb)
-    ax.add_patch(Rectangle((xb, 1.45), w, 0.55, color=TEAL if b % 2 == 0 else AMBER, lw=0))
+    ax.add_patch(Rectangle((xb, 1.45), w, 0.55, color=A_COL if b % 2 == 0 else B_COL, lw=0))
     for e in (xb, xb + w):
         ax.add_patch(Rectangle((e - 1 / 6, 1.45), 1 / 3, 0.55, fc="white", ec="none", hatch="////", alpha=0.95, lw=0))
     ax.text(xb + w / 2, 1.725, "A" if b % 2 == 0 else "B", ha="center", va="center", fontsize=9, color="white",
@@ -209,8 +222,8 @@ for b in range(int(np.ceil(L / 2))):
 ax.text(sh - 0.35, 1.72, "main protocol", ha="right", va="center", fontsize=10, color=INK)
 # row 3: anchor + distance bins
 anc0 = sh + 9
-ax.add_patch(Rectangle((anc0, 0.35), 3, 0.55, color=TEAL, lw=0))
-ax.text(anc0 + 1.5, 0.625, "labeled anchor (3 h)", ha="center", va="center", fontsize=9, color="white", weight="bold")
+ax.add_patch(Rectangle((anc0, 0.35), 3, 0.55, color=A_COL, lw=0, zorder=3))
+ax.text(anc0 + 1.5, 0.625, "anchor (3 h)", ha="center", va="center", fontsize=9, color="white", weight="bold", zorder=4)
 edges = [0, 0.5, 2, 6, 12]
 shades = ["#AFBDCA", "#C7D1DA", "#DCE2E8", "#EEF1F4"]
 for side in (-1, 1):
@@ -228,10 +241,12 @@ for e in (0.5, 2, 6, 12):
         ax.plot([xx, xx], [0.3, 0.95], color=SLATE, lw=0.8)
         ax.text(xx, 0.08, f"+{e:g} h", ha="center", fontsize=8.5, color=INK)
 ax.text(anc0 + 3 + 12.3, 0.62, "distance bins", ha="left", va="center", fontsize=8.5, color=SLATE)
-handles = [Rectangle((0, 0), 1, 1, color=TEAL), Rectangle((0, 0), 1, 1, color=AMBER),
-           Rectangle((0, 0), 1, 1, fc="white", ec=SLATE, hatch="////")]
-fig.legend(handles, ["A: labels may be used", "B: evaluation only", "10-min buffer (dropped)"], ncol=3,
-           loc="lower center", bbox_to_anchor=(0.53, 0.01), frameon=False, fontsize=9.5)
+act = [Rectangle((0, 0), 1, 1, color=c) for c in CLS.values()] + [Rectangle((0, 0), 1, 1, fc="white", ec=SLATE)]
+blk = [Rectangle((0, 0), 1, 1, color=A_COL), Rectangle((0, 0), 1, 1, color=B_COL),
+       Rectangle((0, 0), 1, 1, fc="white", ec=SLATE, hatch="////")]
+fig.legend(act + blk, [NICE[k] for k in CLS] + ["unlabeled", "A / anchor: labels may be used", "B: evaluation only",
+           "10-min buffer (dropped)"], ncol=8, loc="lower center", bbox_to_anchor=(0.53, 0.0), frameon=False,
+           fontsize=8.5, handlelength=1.1, columnspacing=1.0)
 for hh in range(int(np.ceil(sh)), int(sh + L) + 1, 6):
     ax.text(hh, 3.12, f"{hh % 24:02d}:00", ha="center", fontsize=8.5, color=SLATE)
 save(fig, "protocol")
